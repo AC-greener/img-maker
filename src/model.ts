@@ -1,0 +1,156 @@
+import { z } from "zod";
+export const presets: [string, string, number, number][] = [
+  ["小红书", "3:4", 1080, 1440],
+  ["小红书", "1:1", 1080, 1080],
+  ["小红书", "4:3", 1440, 1080],
+  ["抖音", "9:16", 1080, 1920],
+  ["抖音", "3:4", 1080, 1440],
+  ["抖音", "4:3", 1440, 1080],
+  ["B 站", "4:3", 1440, 1080],
+  ["B 站", "16:9", 1920, 1080],
+  ["视频号", "9:16", 1080, 1920],
+  ["视频号", "3:4", 1080, 1440],
+  ["视频号", "16:9", 1920, 1080],
+  ["视频号", "6:7", 1080, 1260],
+  ["通用", "2:3", 1080, 1620],
+  ["通用", "3:2", 1620, 1080],
+  ["通用", "4:5", 1080, 1350],
+  ["通用", "5:4", 1350, 1080],
+  ["通用", "21:9", 2520, 1080],
+];
+// Font indices are part of saved designs and templates. Append only.
+export const typefaces = [
+  ["站酷小薇体", "Xiao"],
+  ["马善政毛笔", "Ma"],
+  ["思源黑体 · Noto", "Hei"],
+  ["思源宋体 · Noto", "Song"],
+  ["站酷庆科黄油体", "Butter"],
+  ["站酷快乐体", "Happy"],
+  ["刘建毛草", "Liu"],
+  ["志莽行书", "Zhi"],
+  ["得意黑", "Smiley"],
+  ["霞鹜文楷", "WenKai"],
+  ["霞鹜漫黑", "Marker"],
+  ["思源黑体 · 特粗", "Poster"],
+  ["龙藏体", "LongCang"],
+  ["缝合像素体", "FusionPixel"],
+];
+export const gridNames = [
+  "单图",
+  "左右两格",
+  "上下两格",
+  "上大下二",
+  "左大右二",
+  "四宫格",
+  "三列",
+  "三行",
+  "九宫格",
+  "六格 · 横",
+  "六格 · 竖",
+];
+export const counts = [1, 2, 2, 3, 3, 4, 3, 3, 9, 6, 6];
+const idx = (n: number) => z.int().min(0).lt(n);
+const percent = z.number().min(0).max(100);
+const unit = z.number().min(0).max(1);
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+export const assetId = z.string().regex(/^[a-f0-9]{64}$/);
+const frame = z.object({
+  id: assetId.nullable(),
+  x: unit,
+  y: unit,
+  scale: z.number().min(1).max(4),
+  flip: z.boolean().optional(),
+});
+const flag = z.boolean().optional();
+export const decorations = ["矩形", "圆形", "线条", "箭头", "手绘圈", "取景框", "圆角条", "胶带"];
+const text = z.object({
+  shape: idx(decorations.length).optional(),
+  opacity: unit.optional(),
+  stretch: z.number().min(0.2).max(5).optional(),
+  id: z.int().positive(),
+  text: z.string().max(2000),
+  font: idx(typefaces.length),
+  size: z.number().min(12).max(300),
+  color,
+  space: z.number().min(0).max(40),
+  align: idx(3),
+  x: percent,
+  y: percent,
+  shadow: flag,
+  stroke: flag,
+  bg: flag,
+  hidden: flag,
+  bold: flag,
+  italic: flag,
+  underline: flag,
+  vertical: flag,
+  glow: flag,
+  hollow: flag,
+  gradient: flag,
+  highlight: flag,
+  depth: flag,
+  leading: z.number().min(1).max(2).optional(),
+  angle: z.number().min(-180).max(180).optional(),
+});
+const dim = z.int().min(256).max(8192);
+export const design = z
+  .object({
+    schemaVersion: z.literal(1),
+    ratio: idx(presets.length),
+    custom: z.tuple([dim, dim]).nullable(),
+    layout: idx(counts.length),
+    gap: z.int().min(0).max(100),
+    margin: z.int().min(0).max(100),
+    radius: z.int().min(0).max(200),
+    background: color,
+    shade: z.boolean(),
+    photo: z.array(frame).max(9),
+    texts: z.array(text).max(200),
+  })
+  .refine(
+    (d) => d.photo.length >= counts[d.layout] && new Set(d.texts.map((t) => t.id)).size === d.texts.length,
+  );
+export const asset = z.object({ id: assetId, name: z.string().max(512), favorite: flag });
+export const workspace = z.object({
+  schemaVersion: z.literal(1),
+  revision: z.uuid(),
+  current: design,
+  templates: z.array(z.object({ name: z.string().max(100), doc: design })),
+  gallery: z.array(asset),
+});
+export const recipe = z.object({ doc: design, assets: z.array(asset) });
+export type Doc = z.infer<typeof design>;
+export type Workspace = z.infer<typeof workspace>;
+export type TextLayer = z.infer<typeof text>;
+export function dimensions(d: Doc): [string, string, number, number] {
+  if (!d.custom) return presets[d.ratio];
+  const [w, h] = d.custom;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(w, h);
+  return ["自定义", `${w / g}:${h / g}`, w, h];
+}
+export function cells(d: Doc) {
+  const [, , w, h] = dimensions(d),
+    l = d.layout;
+  const cols = [1, 2, 1, 2, 2, 2, 3, 1, 3, 3, 2][l],
+    rows = [1, 1, 2, 2, 2, 2, 1, 3, 3, 2, 3][l];
+  const margin = Math.min(d.margin, Math.floor(Math.min(w, h) * 0.25));
+  const innerW = w - 2 * margin,
+    innerH = h - 2 * margin;
+  const gap = Math.min(d.gap, Math.floor(Math.min(innerW / cols, innerH / rows) * 0.9));
+  const stepX = (innerW + gap) / cols,
+    stepY = (innerH + gap) / rows;
+  return Array.from({ length: counts[l] }, (_, i) => {
+    const n = l === 3 && i > 0 ? i + 1 : l === 4 && i === 2 ? 3 : i;
+    const x = n % cols,
+      y = Math.floor(n / cols);
+    const left = Math.round(x * stepX),
+      top = Math.round(y * stepY);
+    return {
+      x: margin + left,
+      y: margin + top,
+      w: l === 3 && !i ? innerW : Math.round((x + 1) * stepX) - gap - left,
+      h: l === 4 && !i ? innerH : Math.round((y + 1) * stepY) - gap - top,
+    };
+  });
+}

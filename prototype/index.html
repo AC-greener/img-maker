@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- Prototype only. Compare the same editor with side panels, a filmstrip or a focus layout via ?variant=A/B/C. -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Img Maker · 封面编辑器原型</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <strong class="logo"
+        ><svg width="30" height="30" viewBox="0 0 32 32" fill="none">
+          <rect width="32" height="32" rx="8" fill="#2164fa" />
+          <path
+            d="M7 23V10Q7 7 10 7H23M9 24l7-10 5 6 4-5v9Z"
+            stroke="white"
+            stroke-width="2.3"
+            stroke-linejoin="round"
+          />
+          <circle cx="11.5" cy="12" r="1.6" fill="white" /></svg
+        >Img Maker</strong
+      >
+      <i></i><button onclick="modal('file')">文件 <b data-i="chevron-down"></b></button><i></i
+      ><button title="撤销" id="undo" onclick="historyMove(-1)" data-i="undo-2"></button
+      ><button title="重做" id="redo" onclick="historyMove(1)" data-i="redo-2"></button>
+      <button class="ratio" id="ratio" onclick="modal('ratio')"></button><span class="grow"></span
+      ><small class="demo">交互原型</small>
+      <button class="line" onclick="modal('save')"><b data-i="bookmark"></b>存为模板</button
+      ><button class="primary" onclick="modal('export')"><b data-i="download"></b>导出图片</button>
+    </header>
+    <main>
+      <nav></nav>
+      <aside id="library"></aside>
+      <section id="workspace">
+        <div id="stage">
+          <div id="cover">
+            <div id="pictures"></div>
+            <div id="shade"></div>
+            <div id="lettering"></div>
+            <div id="guide"></div>
+          </div>
+        </div>
+        <button
+          class="opener left"
+          title="展开素材"
+          onclick="togglePanel('left')"
+          data-i="panel-left-open"
+        ></button
+        ><button
+          class="opener right"
+          title="展开属性"
+          onclick="togglePanel('right')"
+          data-i="panel-right-open"
+        ></button>
+        <div id="quickText" hidden>
+          <button onclick="addText()"><b data-i="plus"></b>添加文字框</button>
+          <button onclick="duplicateText()"><b data-i="copy"></b>复制</button>
+          <button class="remove" onclick="deleteText()"><b data-i="trash-2"></b>删除</button>
+        </div>
+        <footer>
+          <button id="crop" onclick="previewCrop()"><b data-i="crop"></b><span>裁切预览</span></button>
+          <div class="grow"></div>
+          <button data-i="minus" title="缩小" onclick="zoomBy(.85)"></button
+          ><button id="percent" title="适应窗口" onclick="resetZoom()"></button
+          ><button title="放大" data-i="plus" onclick="zoomBy(1.15)"></button><i></i
+          ><button title="适应窗口" data-i="maximize" onclick="resetZoom()"></button>
+        </footer>
+      </section>
+      <aside id="props"></aside>
+    </main>
+    <div id="switcher">
+      <button title="上一种布局" data-i="chevron-left" onclick="variant(-1)"></button><span></span
+      ><button title="下一种布局" data-i="chevron-right" onclick="variant(1)"></button>
+    </div>
+    <dialog></dialog>
+    <output></output><input id="upload" hidden multiple type="file" accept="image/*" />
+    <script src="assets.js"></script>
+    <script src="demo.js"></script>
+  </body>
+</html>

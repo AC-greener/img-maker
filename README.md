@@ -1,2 +1,51 @@
-# img-maker
-制作封面
+# img-maker · 桌面封面制作
+
+正式入口：**[https://img-maker.pages.dev/](https://img-maker.pages.dev/)**，建议桌面 Chrome / Edge。`prototype/index.html` 是旧的交互演示，不是正式入口，不能保存或下载。
+
+## 制作与复用
+
+1. 导入照片，或把多张原图拖进页面。空格自动填充；有图时可直接拖入指定格子替换。更换布局保留已有构图。拖动照片调整位置，滚轮缩放，拖进另一格交换，拖到外部松开取消。布局面板调间距（默认 0）、外边距、圆角及底色。
+2. 在文字面板添加独立文字框，右侧输入标题。字体列表按当前内容预览，悬停试用，点击应用。右侧字号滑杆与数字框双向同步（12–300），拖动滑杆只产生一次撤销记录。拖动文字或形状时，粉色虚线标出画布中心，靠近任一中轴 6 屏幕像素内自动吸附并变成实线。松开后辅助线消失，不参与导出。可从图层面板更改叠放顺序、隐藏或删除。左侧元素提供形状和渐变蒙版。
+3. 「存为模板」保存一份独立快照。下次在模板面板点选，更换照片和文字，预览后应用。模板不会随实例改变。底栏的参考比例只用于预览，不出现在成品中。
+4. 导出 JPG / PNG / WebP，可选 1–3 倍或自定义宽度，PNG 可选透明底。按原图渲染，单张上限 4800 万像素、长边 16384 像素；内存不足时请降低尺寸。
+
+## 本地数据
+
+无账户、后端、远程图库或本地常驻服务。站点仅提供网页、脚本、字体等静态资源。**默认保存在当前浏览器配置文件中当前域名的 IndexedDB**，不同域名、浏览器、无痕窗口不互通。清除站点数据或浏览器清理空间可能导致数据丢失。已选照片会复制到浏览器，图库按文件内容去重。只自动保存一张当前画布，撤销历史只保留在本次会话。请留意顶栏状态，避免多标签页同时编辑。
+
+需要长期备份或让 Agent 操作时，在 **文件 → 连接工作文件夹** 选择一个专用空目录，等待「已同步到文件夹」。网页将把现有图库原图、模板、画布复制进去并在编辑时更新。请勿选择站点发布目录、公共目录或不希望同步的网盘。`workspace.json` 是工作区清单，`gallery/` 下的文件名为原图内容摘要，`exports/` 为成品和可重开设计。浏览器图库删除不删除工作文件夹内已复制的原图。权限过期可重新授权。打开已有工作区若有版本差异，确认后使用其当前画布并合并模板和图库；建议操作前备份整个目录。
+
+## Codex / Claude Code
+
+仅使用网页无需安装任何工具。Agent 操作指南和批量示例见 [docs/AGENT.md](docs/AGENT.md)。使用者自行决定向 Agent 授权哪些文件。CLI 不改母版或当前画布。选择「文件 → 打开设计文件」载入生成的 `.cover.json`，需同一图库或关联工作文件夹；设计文件本身不含原图。
+
+## 开发与测试
+
+Node 24、pnpm 10。`pnpm install --frozen-lockfile`，`pnpm test`（TypeScript、构建和单元测试），`pnpm preview`（仅在本机 5173 端口预览构建产物）。修改源码后需重新构建。已安装 Chrome、uv 时，可在预览期间运行：
+
+```sh
+uv run --with playwright --with pillow python tests/browser.py
+# 或针对指定的正式站点，在临时无头浏览器中测试
+uv run --with playwright --with pillow python tests/browser.py https://img-maker.pages.dev/
+```
+
+测试用独立临时浏览器和浏览器私有文件系统目录模拟系统目录选择结果，不访问真实用户工作文件夹。示例照片仅用于原型与测试。`pnpm build` 生成 `dist/`；只发布此目录：`wrangler pages deploy dist --project-name img-maker --branch main`。不在项目内保存 Cloudflare 凭据。
+
+## 实现范围
+
+当前版本为静态 HTML/CSS/JS 编辑器 + TypeScript 共享模型和 Canvas 2D 渲染器 + Zod 文件校验 + IndexedDB。CLI 运行本机无头 Chrome，调用同一渲染器。`docs/PRD.md`、`docs/ARCHITECTURE.md` 是需求与候选方案，不是已交付清单。尚未实现任意拆分/合并格子、自由图片叠层、局部富文本与弧形字、图层多选分组、网页批量生成、外部变更请求队列和自动冲突合并。
+
+## 字体来源
+
+字体随站点以 WOFF2 分发，预览按需加载，无第三方字体请求。SIL OFL 1.1 许可与版权声明随字体发布在 `fonts/`。原有 0–7 号字体来自 Google Fonts（站酷小薇、马善政、Noto Sans SC、Noto Serif SC、站酷庆科黄油、站酷快乐、刘建毛草、志莽行书），Noto 取 400 字重。下表为追加的选项；编号用于模板与 Agent 设计文件，已保存的编号不变。
+
+| 编号 | 编辑器名称 | 原始项目及版本 | 分发说明 |
+| --- | --- | --- | --- |
+| 8 | 得意黑 | [Smiley Sans 2.0.1](https://github.com/atelier-anchor/smiley-sans/releases/tag/v2.0.1) | 原版 `SmileySans-Oblique.ttf.woff2` |
+| 9 | 霞鹜文楷 | [LXGW WenKai Lite 1.531](https://github.com/lxgw/LxgwWenKai-Lite) | Regular，仅转网页格式，见 `wenkai-LICENSE.txt` 附加授权 |
+| 10 | 霞鹜漫黑 | [LXGW Marker Gothic 1.001](https://github.com/google/fonts/tree/main/ofl/lxgwmarkergothic) | Regular，TTF 转 WOFF2 |
+| 11 | 思源黑体 · 特粗 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 900 字重，和 2 号共用 `notosanssc-LICENSE.txt` |
+| 12 | 龙藏体 | [Long Cang 2.001](https://github.com/google/fonts/tree/main/ofl/longcang) | Regular，TTF 转 WOFF2 |
+| 13 | 缝合像素体 | [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) | 12px 比例简中原版 WOFF2，附各上游授权 |
+
+图标来自 Lucide，附带许可文件。
