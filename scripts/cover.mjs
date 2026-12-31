@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { basename, resolve, join } from "node:path";
+import { magazines, ornaments, palettes, poems, applyMagazine } from "../src/magazine.ts";
 import { chromium } from "playwright";
 import { design, workspace, counts, dimensions, gridNames, typefaces } from "../src/model.ts";
 
@@ -13,6 +14,9 @@ const {
   allowPositionals: true,
   options: {
     dir: { type: "string" },
+    magazine: { type: "string" },
+    palette: { type: "string" },
+    ornament: { type: "string", multiple: true },
     template: { type: "string" },
     text: { type: "string", multiple: true },
     photo: { type: "string", multiple: true },
@@ -25,7 +29,7 @@ const {
 });
 if (!["list", "render"].includes(command)) {
   console.log(`pnpm cover list [--dir <工作文件夹>]
-pnpm cover render --dir <工作文件夹> [--template <名称>] [--text <标题>] [--photo <路径>] [--layout <编号>] [--output <不带后缀的名称>] [--scale 1|2|3] [--format png|jpg|webp]
+pnpm cover render --dir <工作文件夹> [--template <名称>] [--magazine <版式>] [--palette <配色>] [--ornament <编号>] [--text <标题>] [--photo <路径>] [--layout <编号>] [--output <不带后缀的名称>] [--scale 1|2|3] [--format png|jpg|webp]
 可重复 --photo 和 --text，按图片格及可见文字框的顺序替换。--batch jobs.json 接受相同字段的数组。`);
   process.exit(0);
 }
@@ -38,6 +42,15 @@ if (command === "list") {
     JSON.stringify(
       {
         layouts: gridNames,
+        magazines: magazines.map(({ name, style, paper, layers }) => ({
+          name,
+          style,
+          full: !!paper,
+          texts: layers.filter((t) => t.shape == null).map((t) => t.text),
+        })),
+        poems: poems.map(([theme, text, translation]) => ({ theme, text, translation })),
+        palettes: palettes.map(([name]) => name),
+        ornaments: ornaments.map((t) => t.text),
         fonts: typefaces.map(([name]) => name),
         templates: data?.templates.map(({ name, doc }) => ({
           name,
@@ -58,7 +71,7 @@ const jobs = args.batch ? await json(args.batch) : [args];
 if (!Array.isArray(jobs) || !jobs.length) throw new Error("批量文件应为非空数组");
 const outputs = new Set();
 const plans = jobs.map((job, i) => {
-  const doc = structuredClone(
+  let doc = structuredClone(
     job.template ? data.templates.find((t) => t.name === job.template)?.doc : data.current,
   );
   if (!doc) throw new Error("模板不存在：" + job.template);
@@ -78,6 +91,20 @@ const plans = jobs.map((job, i) => {
     texts = job.text ?? [];
   if (!Array.isArray(images) || !Array.isArray(texts) || images.length > count)
     throw new Error("请检查替换字段和图片数量");
+  let id = 1 + Math.max(0, ...doc.texts.map((t) => Math.max(t.id, t.group ?? 0)));
+  if (job.magazine) {
+    const index = magazines.findIndex((m) => m.name === job.magazine);
+    doc = applyMagazine({ ...doc, texts: [], paper: undefined }, index, id);
+    id += doc.texts.length;
+  }
+  const accents = job.ornament ?? [];
+  if (!Array.isArray(accents)) throw new Error("装饰编号应为数组");
+  for (const [n, index] of accents.entries()) {
+    const item = ornaments[Number(index)];
+    if (!item || !/^\d+$/.test(String(index))) throw new Error("装饰不存在");
+    const step = Math.min(16, 84 / Math.max(1, accents.length - 1));
+    doc.texts.push({ ...item, id: id++, y: 50 + (n - (accents.length - 1) / 2) * step });
+  }
   const visible = doc.texts.filter((t) => !t.hidden && t.shape == null);
   for (const [j, text] of texts.entries()) {
     if (visible[j]) visible[j].text = text;
@@ -94,6 +121,11 @@ const plans = jobs.map((job, i) => {
         y: Math.min(95, 65 + j * 10),
         shadow: true,
       });
+  }
+  if (job.palette) {
+    const palette = palettes.find(([name]) => name === job.palette);
+    if (!palette) throw new Error("配色不存在");
+    doc.texts = doc.texts.map((t) => ({ ...t, color: palette[1], autoInk: false }));
   }
   const base = join(root, "exports", name);
   return {

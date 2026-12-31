@@ -118,7 +118,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
     Path("test-results").mkdir(exist_ok=True)
     p.screenshot(path="test-results/editor.jpg")
     # New families stay local; a search must also load previews below the fold.
-    check("typefaces.length===14 && currentText().font===1")
+    check("typefaces.length===16 && currentText().font===1")
     search = p.get_by_placeholder("搜索字体名称")
     search.fill("像素")
     p.wait_for_function(

@@ -1,3 +1,5 @@
+import { verticalLayout } from "./vertical";
+import { background, inkPicker, type Pictures } from "./ink";
 import { type Doc, type TextLayer, cells, dimensions, typefaces, design } from "./model";
 
 export async function loadFonts(d: Doc) {
@@ -80,10 +82,123 @@ function decorate(ctx: CanvasRenderingContext2D, kind: number, w: number, h: num
       ctx.closePath();
       ctx.fill();
       break;
+    case 8: {
+      // Decorative only; intentionally not a product identifier.
+      const pattern = "121132121131211123112321121124111221313211113221211211131123111";
+      const unit = w / [...pattern].reduce((n, c) => n + Number(c), 0);
+      let x = 0;
+      for (const [i, c] of [...pattern].entries()) {
+        if (!(i % 2)) ctx.fillRect(x, 0, +c * unit, h * (i < 4 || i > pattern.length - 5 ? 1 : 0.92));
+        x += +c * unit;
+      }
+      break;
+    }
+    case 9:
+      ctx.setLineDash([h * 0.3, h * 0.2]);
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+      break;
+    case 10:
+      ctx.moveTo(w / 2, 0);
+      ctx.lineTo(w / 2, h);
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+      break;
+    case 11:
+      ctx.ellipse(w / 2, h / 2, w * 0.47, h * 0.47, 0, 0, 2 * Math.PI);
+      ctx.stroke();
+      break;
+    case 12:
+      ctx.strokeRect(0, 0, w, h);
+      break;
+    case 13:
+    case 14:
+      ctx.scale(w / 100, h / 100);
+      ctx.lineWidth = 4;
+      if (kind === 13) ctx.roundRect(3, 3, 94, 94, 7);
+      else ctx.arc(50, 50, 47, 0, 2 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      if (kind === 13) {
+        // Hand-drawn vertical 写 真 seal.
+        for (const points of [
+          [
+            [20, 22],
+            [20, 14],
+            [80, 14],
+            [80, 22],
+          ],
+          [
+            [34, 19],
+            [31, 31],
+            [71, 31],
+            [67, 43],
+            [57, 43],
+          ],
+          [
+            [34, 24],
+            [66, 24],
+          ],
+          [
+            [20, 37],
+            [80, 37],
+          ],
+          [
+            [20, 53],
+            [80, 53],
+          ],
+          [
+            [50, 48],
+            [50, 58],
+          ],
+          [
+            [30, 75],
+            [30, 59],
+            [70, 59],
+            [70, 75],
+          ],
+          [
+            [30, 64],
+            [70, 64],
+          ],
+          [
+            [30, 70],
+            [70, 70],
+          ],
+          [
+            [17, 76],
+            [83, 76],
+          ],
+          [
+            [40, 81],
+            [25, 88],
+          ],
+          [
+            [60, 81],
+            [75, 88],
+          ],
+        ]) {
+          ctx.moveTo(points[0][0], points[0][1]);
+          for (const [x, y] of points.slice(1)) ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else {
+        ctx.arc(50, 50, 26, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
   }
 }
 // Text layout always uses design pixels. Preview, export and local CLI share line breaks and baseline.
-function paintLayer(ctx: CanvasRenderingContext2D, t: TextLayer, w: number, h: number) {
+function paintLayer(
+  ctx: CanvasRenderingContext2D,
+  t: TextLayer,
+  w: number,
+  h: number,
+  pick?: ReturnType<typeof inkPicker>,
+) {
   ctx.save();
   const unit = Math.min(w, h) / 1080;
   const size = t.size * unit,
@@ -93,26 +208,44 @@ function paintLayer(ctx: CanvasRenderingContext2D, t: TextLayer, w: number, h: n
   ctx.letterSpacing = `${spacing}px`;
   ctx.textBaseline = "middle";
   const measure = (s: string) => ctx.measureText(s).width;
+  const vertical =
+    t.vertical && t.shape == null
+      ? verticalLayout(
+          t.text,
+          t.perColumn ?? Math.max(1, Math.floor((h * 0.94) / (size + spacing))),
+          size,
+          spacing,
+          (t.columnGap ?? t.size * ((t.leading ?? 1.4) - 1)) * unit,
+          !!t.leftToRight,
+          t.align,
+        )
+      : null;
+  if (vertical) ctx.letterSpacing = "0px";
   const lines: string[] = [];
   const maxW = w * 0.94;
-  for (const p of t.text.split("\n")) {
-    let line = "";
-    for (const c of p) {
-      if (line && (t.vertical || measure(line + c) > maxW)) {
-        lines.push(line);
-        line = "";
+  if (!vertical)
+    for (const p of t.text.split("\n")) {
+      let line = "";
+      for (const c of p) {
+        if (line && measure(line + c) > maxW) {
+          lines.push(line);
+          line = "";
+        }
+        line += c;
       }
-      line += c;
+      lines.push(line);
     }
-    lines.push(line);
-  }
-  const width =
-      t.shape == null ? Math.max(size * 0.7, ...lines.map(measure)) : Math.min(maxW, size * (t.stretch ?? 1)),
-    height = t.shape == null ? leading * lines.length : size;
+  const width = vertical
+      ? vertical.width
+      : t.shape == null
+        ? Math.max(size * 0.7, ...lines.map(measure))
+        : Math.min(maxW, size * (t.stretch ?? 1)),
+    height = vertical ? vertical.height : t.shape == null ? leading * lines.length : size;
   const clamp = (v: number, length: number, box: number) =>
     box >= length ? length / 2 : Math.max(box / 2, Math.min(length - box / 2, (v * length) / 100));
   const x = clamp(t.x, w, width),
     y = clamp(t.y, h, height);
+  if (pick && t.autoInk) t = { ...t, color: pick(t, x, y, width, height) };
   ctx.translate(x, y);
   ctx.rotate(((t.angle || 0) * Math.PI) / 180);
   ctx.translate(-width / 2, -height / 2);
@@ -122,6 +255,7 @@ function paintLayer(ctx: CanvasRenderingContext2D, t: TextLayer, w: number, h: n
     width: (width * 100) / w,
     height: (height * 100) / h,
     id: t.id,
+    color: t.color,
   };
   ctx.globalAlpha = t.opacity ?? 1;
   if (t.shape != null) {
@@ -135,19 +269,33 @@ function paintLayer(ctx: CanvasRenderingContext2D, t: TextLayer, w: number, h: n
     ctx.fillRect(-size * 0.13, 0, width + size * 0.26, height);
   }
   ctx.lineJoin = "round";
-  for (const [i, line] of lines.entries()) {
+  const runs =
+    vertical?.glyphs ??
+    lines.map((value, i) => ({
+      value,
+      rotate: false,
+      x: ((width - measure(value)) * t.align) / 2 + spacing / 2,
+      y: (i + 0.5) * leading,
+    }));
+  for (const { value: line, x: cx, y: cy, rotate } of runs) {
     if (!line) continue;
     const len = measure(line);
-    const a = ((width - len) * t.align) / 2 + spacing / 2,
-      b = (i + 0.5) * leading;
     ctx.save();
+    const a = vertical ? -len / 2 : cx,
+      b = vertical ? 0 : cy;
+    if (vertical) {
+      ctx.translate(cx, cy);
+      if (rotate) ctx.rotate(Math.PI / 2);
+      if (len > size) ctx.scale(size / len, 1);
+    }
     if (t.highlight) {
       ctx.fillStyle = "#ffe151";
       ctx.fillRect(a - size * 0.05, b - size * 0.05, len + size * 0.1, size * 0.5);
     }
     if (t.shadow || t.glow) {
       ctx.shadowColor = t.glow ? t.color : "#091b2c99";
-      ctx.shadowBlur = (t.glow ? 0.14 : 0.085) * size * ctx.getTransform().a;
+      ctx.shadowBlur =
+        (t.glow ? 0.14 : 0.085) * size * Math.hypot(ctx.getTransform().a, ctx.getTransform().b);
       ctx.shadowOffsetY = t.glow ? 0 : size * 0.05 * ctx.getTransform().a;
     }
     if (t.depth) {
@@ -173,12 +321,21 @@ function paintLayer(ctx: CanvasRenderingContext2D, t: TextLayer, w: number, h: n
   ctx.restore();
   return bounds;
 }
-function layers(ctx: CanvasRenderingContext2D, d: Doc, w: number, h: number) {
-  return d.texts.filter((t) => !t.hidden).map((t) => paintLayer(ctx, t, w, h));
+function layers(ctx: CanvasRenderingContext2D, d: Doc, w: number, h: number, images: Pictures) {
+  const picker = d.texts.some((t) => t.autoInk && !t.hidden) ? inkPicker(d, images) : undefined;
+  return d.texts.filter((t) => !t.hidden).map((t) => paintLayer(ctx, t, w, h, picker));
 }
-export function preview(canvas: HTMLCanvasElement, d: Doc, width: number) {
+export function preview(
+  canvas: HTMLCanvasElement,
+  d: Doc,
+  width: number,
+  images: Pictures = {},
+  withBackground = false,
+) {
   const [, , w, h] = dimensions(d);
-  return layers(prepare(canvas, w, h, Math.max(1, Math.min(2500, Math.round(width)))), d, w, h);
+  const ctx = prepare(canvas, w, h, Math.max(1, Math.min(2500, Math.round(width))));
+  if (withBackground) background(ctx, d, images);
+  return layers(ctx, d, w, h, images);
 }
 export async function image(src: string) {
   const img = new Image();
@@ -200,43 +357,15 @@ export async function render(
   const canvas = document.createElement("canvas");
   const ctx = prepare(canvas, w, h, options.width ?? w);
   await loadFonts(d);
-  if (!options.transparent) {
-    ctx.fillStyle = d.background;
-    ctx.fillRect(0, 0, w, h);
+  const images: Pictures = {};
+  for (const [i] of cells(d).entries()) {
+    const id = d.photo[i].id;
+    if (!id || images[id]) continue;
+    if (!urls[id]) throw new Error(`第 ${i + 1} 张照片缺失，请重新选择`);
+    images[id] = await image(urls[id]);
   }
-  for (const [i, cell] of cells(d).entries()) {
-    const f = d.photo[i];
-    if (!f.id) continue;
-    if (!urls[f.id]) throw new Error(`第 ${i + 1} 张照片缺失，请重新选择`);
-    const img = await image(urls[f.id]);
-    ctx.save();
-    ctx.translate(cell.x, cell.y);
-    ctx.beginPath();
-    ctx.roundRect(0, 0, cell.w, cell.h, d.radius);
-    ctx.clip();
-    const k = Math.max(cell.w / img.naturalWidth, cell.h / img.naturalHeight) * f.scale;
-    const dw = img.naturalWidth * k,
-      dh = img.naturalHeight * k;
-    const left = -(dw - cell.w) * f.x,
-      top = -(dh - cell.h) * f.y;
-    if (f.flip) {
-      ctx.translate(2 * left + dw, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(img, left, top, dw, dh);
-    ctx.restore();
-  }
-  if (d.shade) {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#081b2945");
-    g.addColorStop(0.28, "#081b2900");
-    g.addColorStop(0.47, "#0c1e2511");
-    g.addColorStop(1, "#071d2878");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  }
-  layers(ctx, d, w, h);
+  background(ctx, d, images, options.transparent);
+  layers(ctx, d, w, h, images);
   const mime = "image/" + (options.format ?? "png");
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, mime, options.quality ?? 0.94),

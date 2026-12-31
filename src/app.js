@@ -23,6 +23,7 @@ const tools = [
   ["文字", "type"],
   ["元素", "shapes"],
   ["图层", "layers"],
+  ["日杂排版", "journal"],
 ];
 const { typefaces, presets, dimensions, counts, gridNames } = Maker;
 const photos = Object.create(null),
@@ -87,6 +88,7 @@ function toast(text) {
 }
 function change(p, update = true, merge = false) {
   Object.assign(s, p);
+  if (s.paper === undefined) delete s.paper;
   if (!merge) historyIndex++;
   states.splice(historyIndex);
   states.push(structuredClone(s));
@@ -105,6 +107,7 @@ function currentText() {
   return selection === "text" ? s.texts.find((t) => t.id === textId) : null;
 }
 function updateText(patch, id = textId, redraw = true) {
+  if (patch.color && patch.autoInk == null) patch = { ...patch, autoInk: false };
   change({ texts: s.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)) }, redraw);
 }
 function addText(options = {}) {
@@ -129,12 +132,12 @@ function addText(options = {}) {
   $("#copy")?.select();
 }
 function duplicateText() {
-  addText(currentText());
+  addText({ ...currentText(), group: undefined, magazine: undefined });
 }
 function deleteText(id = textId) {
   if (textId === id) {
     textId = null;
-    if (selection === "text") selection = "none";
+    if (selection === "text" || selection === "group") selection = "none";
   }
   change({ texts: s.texts.filter((t) => t.id !== id) });
 }
@@ -147,6 +150,7 @@ function historyMove(delta) {
   slot = 0;
   persist();
   if (selection === "text" && !currentText()) selection = "none";
+  if (selection === "group" && !activeGroup()) selection = "none";
   render();
 }
 function choose(i) {
@@ -175,7 +179,7 @@ function togglePanel(side) {
 function selectLayer(key, i = 0) {
   body.classList.remove("no-right");
   selection = key;
-  if (key === "text") textId = i;
+  if (key === "text" || key === "group") textId = i;
   else slot = i;
   props.scrollTop = 0;
   render();
@@ -191,8 +195,6 @@ function fit() {
 // Keep an in-progress edit visible when a web font finishes loading mid-drag.
 let textPreview = {},
   cancelTextDrag;
-new ResizeObserver(fit).observe(stage);
-document.fonts.addEventListener("loadingdone", fit);
 function zoomBy(k) {
   zoom = Math.min(2.5, Math.max(0.4, zoom * k));
   fit();
@@ -224,9 +226,17 @@ function targetRatio() {
           : ["1:1", 1];
 }
 function paintLabels() {
-  const doc = { ...s, texts: s.texts.map((t) => (t.id === textId ? { ...t, ...textPreview } : t)) };
+  const doc = {
+    ...s,
+    texts: groupPreview ?? s.texts.map((t) => (t.id === textId ? { ...t, ...textPreview } : t)),
+  };
   if (!cover.clientWidth) return;
-  const bounds = Maker.preview($("#ink"), doc, cover.clientWidth * Math.min(devicePixelRatio, 2));
+  const bounds = Maker.preview(
+    $("#ink"),
+    doc,
+    cover.clientWidth * Math.min(devicePixelRatio, 2),
+    sceneImages(),
+  );
   for (const b of bounds) {
     const box = lettering.querySelector(`[data-id="${b.id}"]`);
     if (!box) continue;
@@ -238,11 +248,16 @@ function paintLabels() {
       height: `${b.height}%`,
       transform: `translate(-50%,-50%) rotate(${t.angle || 0}deg)`,
     });
+    box.dataset.ink = b.color;
+    if (b.id === currentText()?.id && $("#autoColor")) {
+      $("#autoColor").textContent = b.color.toUpperCase();
+      if (t.autoInk) $("#autoColor").previousElementSibling.value = b.color;
+    }
     box.style.pointerEvents = t.text || b.id === textId ? "auto" : "none";
   }
 }
 function previewText(patch) {
-  textPreview = patch;
+  textPreview = patch.color ? { ...patch, autoInk: false } : patch;
   if (currentText()) paintLabels();
 }
 function previewSize(input, commit = false) {
@@ -255,7 +270,11 @@ function previewSize(input, commit = false) {
 }
 function markSelection() {
   const t = currentText();
-  for (const box of lettering.children) box.classList.toggle("selected", +box.dataset.id === t?.id);
+  const ids = new Set(members().map((m) => m.id));
+  for (const box of lettering.children) {
+    box.classList.toggle("selected", +box.dataset.id === t?.id);
+    box.classList.toggle("group-selected", ids.has(+box.dataset.id));
+  }
   $("#quickText").hidden = !t;
 }
 function drawTexts() {
@@ -323,6 +342,9 @@ function draw() {
     cell.classList.toggle("selected", selection === "photo" && slot === i);
     if (frame.id && photos[frame.id]) {
       cell.innerHTML = `<img draggable="false" alt="" src="${photos[frame.id]}">`;
+      cell.querySelector("img").onload = () => {
+        if (cell.isConnected && s.texts.some((t) => t.autoInk)) paintLabels();
+      };
       cell.onpointerdown = startPhotoDrag;
       cell.addEventListener("wheel", wheelPhoto, { passive: false });
     } else {
@@ -389,7 +411,7 @@ function focusPhoto(cell) {
   markSelection();
   showProps();
   props.scrollTop = 0;
-  if ([2, 3, 5].includes(tab)) showLibrary();
+  if ([2, 3, 5, 6].includes(tab)) showLibrary();
 }
 function startPhotoDrag(e) {
   if (e.button !== 0 || !e.isPrimary) return;
@@ -466,6 +488,8 @@ function zoomPhoto(scale, commit, wheel) {
     lastWheel.slot === slot &&
     wheel.timeStamp - lastWheel.time < 350;
   change({ photo: s.photo.with(slot, frame) }, false, merge);
+  if (s.texts.some((t) => t.autoInk)) paintLabels();
+  if (tab === 6 && mode < 2) previewIssues();
   lastWheel = wheel ? { snapshot: states[historyIndex], slot, time: wheel.timeStamp } : null;
 }
 function wheelPhoto(e) {
@@ -518,6 +542,7 @@ function fontList() {
 const addButton = `<button class="primary full" onclick="addText()">${icon("plus")}添加文字框</button>`;
 function textRow(t) {
   return `<div class="layer-row ${active(t.id === currentText()?.id)}">
+    ${t.group ? `<button title="选择组合" onclick="selectLayer('group',${t.id})">${icon("layers")}</button>` : `<input aria-label="勾选图层 ${t.id}" data-join="${t.id}" type="checkbox">`}
     <button onclick="selectLayer('text',${t.id})">${icon(t.shape == null ? "type" : "shapes")}<span data-layer="${t.id}">${esc(t.text || "空文字框")}</span></button>
     <button title="上移一层" onclick="moveLayer(${t.id},1)" ${s.texts.at(-1) === t ? "disabled" : ""}>↑</button><button title="下移一层" onclick="moveLayer(${t.id},-1)" ${s.texts[0] === t ? "disabled" : ""}>↓</button>
     <button title="${t.hidden ? "显示" : "隐藏"}文字框" onclick="updateText({hidden:${!t.hidden}},${t.id})">${icon(t.hidden ? "eye-off" : "eye")}</button>
@@ -545,9 +570,11 @@ function showLibrary() {
     content =
       shapePanel() +
       `<button class="line full" onclick="change({shade:!s.shade})">${icon("sun")} ${s.shade ? "移除" : "添加"}渐变蒙版</button>`;
+  if (tab === 6) content = issuePanel();
   if (tab === 5)
     content =
       addButton +
+      `<button class="line full join" onclick="groupLayers()">组合勾选的图层</button>` +
       s.texts.slice().reverse().map(textRow).join("") +
       s.photo
         .slice(0, counts[s.layout])
@@ -570,6 +597,10 @@ function effect(name, k) {
   return `<div class="row effect">${name}<button aria-label="${name}" role="switch" aria-checked="${enabled}" class="switch ${active(enabled)}" onclick="${global ? "change" : "updateText"}({${k}:${!enabled}})"></button></div>`;
 }
 function showProps() {
+  if (activeGroup()) {
+    props.innerHTML = groupProps();
+    return;
+  }
   if (selection === "photo" && s.photo[slot]?.id) {
     props.innerHTML =
       label("图片属性", "right") +
@@ -584,9 +615,12 @@ function showProps() {
   if (!t) {
     props.innerHTML =
       label("画布属性", "right") +
-      `<div class="block"><h3>画布尺寸</h3><button class="field" onclick="modal('ratio')">${dimensions(s).slice(2).join(" × ")} px ${icon("chevron-down")}</button></div><div class="block"><h3>拼图布局</h3><button class="field" onclick="openTab(1)">${gridNames[s.layout]} ${icon("chevron-right")}</button>${backgroundControl()}${effect("渐变蒙版", "shade")}</div><div class="block">${addButton}<p class="hint">${s.texts.length ? "选中文字可调整字体、颜色和效果。" : "可添加多个标题、说明或角标，也可以只保留照片。"}</p></div>`;
+      `<div class="block"><h3>画布尺寸</h3><button class="field" onclick="modal('ratio')">${dimensions(s).slice(2).join(" × ")} px ${icon("chevron-down")}</button></div><div class="block"><h3>拼图布局</h3><button class="field" onclick="openTab(1)">${gridNames[s.layout]} ${icon("chevron-right")}</button>${backgroundControl()}${effect("渐变蒙版", "shade")}</div>${paperControl()}<div class="block">${addButton}<p class="hint">${s.texts.length ? "选中文字可调整字体、颜色和效果。" : "可添加多个标题、说明或角标，也可以只保留照片。"}</p></div>`;
     return;
   }
+  const shownColor = t.autoInk
+    ? lettering.querySelector(`[data-id="${t.id}"]`)?.dataset.ink || t.color
+    : t.color;
   props.innerHTML =
     label(
       "文字属性",
@@ -594,18 +628,18 @@ function showProps() {
       `<button class="link add-text" onclick="addText()">${icon("plus")}添加文字框</button>`,
     ) +
     `<div class="block"><div class="row text-actions"><h3>内容</h3><span class="grow"></span><button onclick="duplicateText()">${icon("copy")}复制</button><button class="remove" onclick="deleteText()">${icon("trash-2")}删除</button></div>
-    <textarea id="copy" maxlength="2000" rows="2" placeholder="输入文字" aria-label="文字内容" class="full" oninput="liveCopy(value)" onchange="finishCopy(this)"></textarea>
+    ${groupLink(t)}<textarea id="copy" maxlength="2000" rows="2" placeholder="输入文字" aria-label="文字内容" class="full" oninput="liveCopy(value)" onchange="finishCopy(this)"></textarea>
     ${t.hidden ? '<button class="line" onclick="updateText({hidden:false})">已隐藏 · 显示文字框</button>' : ""}</div>
  <div class="block"><div class="row"><h3>字体</h3><span class="grow"></span><button class="link" onclick="openTab(3,1)">文字样式 ${icon("chevron-right")}</button></div>
  <button class="field" onclick="openTab(3)">${typefaces[t.font][0]}${icon("chevron-down")}</button>
  <div class="duo"><select aria-label="字重" onchange="updateText({bold:value==='bold'})"><option>常规</option><option value="bold" ${t.bold ? "selected" : ""}>加粗</option></select><label class="field">${icon("type")}<input id="sizeNumber" type="number" aria-label="字号" value="${t.size}" min="12" max="300" oninput="previewSize(this)" onchange="previewSize(this,true)"></label></div>
  <label class="row"><span class="label">字号</span><input id="sizeSlider" aria-label="字号滑杆" type="range" min="12" max="300" step="1" value="${t.size}" oninput="previewSize(this)" onchange="previewSize(this,true)"></label>
- <div class="seg">${["bold", "italic", "underline"].map((k, i) => `<button title="${["加粗", "斜体", "下划线"][i]}" class="${active(t[k])}" onclick="updateText({${k}:${!t[k]}})">${icon(k)}</button>`).join("")}<i></i>${["align-left", "align-center", "align-right"].map((k, i) => `<button title="${["左对齐", "居中", "右对齐"][i]}" class="${active(t.align === i)}" onclick="updateText({align:${i},x:${[30, 50, 70][i]}})">${icon(k)}</button>`).join("")}</div>
+ <div class="seg">${["bold", "italic", "underline"].map((k, i) => `<button title="${["加粗", "斜体", "下划线"][i]}" class="${active(t[k])}" onclick="updateText({${k}:${!t[k]}})">${icon(k)}</button>`).join("")}<i></i>${["align-left", "align-center", "align-right"].map((k, i) => `<button title="${(t.vertical ? ["顶端对齐", "垂直居中", "底端对齐"] : ["左对齐", "居中", "右对齐"])[i]}" class="${active(t.align === i)}" style="${t.vertical ? "transform:rotate(90deg)" : ""}" onclick="updateText({align:${i}${t.vertical ? "" : `,x:${[30, 50, 70][i]}`}})">${icon(k)}</button>`).join("")}</div>
  <div class="row"><span class="label">字间距</span><input style="width:55%;margin-left:auto;height:22px" type="range" min="0" max="40" value="${t.space}" oninput="previewText({space:+value})" onchange="updateText({space:+value})"><small>${t.space}</small></div></div>
- <div class="block"><h3>文字颜色</h3><label class="field"><input type="color" value="${t.color}" oninput="previewText({color:value})" onchange="updateText({color:value})">${t.color.toUpperCase()} <span class="grow"></span><small>${Math.round((t.opacity ?? 1) * 100)}%</small></label><label class="row">不透明度<input aria-label="不透明度" type="range" min="0" max="1" step=".01" value="${t.opacity ?? 1}" oninput="previewText({opacity:+value})" onchange="updateText({opacity:+value})"></label>
- <div class="row" style="justify-content:space-between">${["#ffffff", "#18212c", "#ffda55", "#ff775c", "#71cbac", "#598eff", "#a78bf6"].map((c) => `<button title="${c}" class="swatch ${active(c === t.color)}" style="background:${c}" onclick="updateText({color:'${c}'})"></button>`).join("")}</div></div>
- <div class="block"><h3>文字效果</h3>${effect("描边", "stroke")}${effect("阴影", "shadow")}${effect("背景", "bg")}${effect("渐变", "gradient")}${effect("空心", "hollow")}${effect("发光", "glow")}${effect("立体", "depth")}${effect("荧光笔", "highlight")}${effect("竖排", "vertical")}
-<label class="row">行高<input type="range" min="1" max="2" step="0.05" value="${t.leading || 1.25}" oninput="previewText({leading:+value})" onchange="updateText({leading:+value})"></label>
+ <div class="block"><h3>文字颜色</h3>${effect("自动适配明暗", "autoInk")}<label class="field"><input type="color" value="${shownColor}" oninput="previewText({color:value})" onchange="updateText({color:value})"><span id="autoColor">${shownColor.toUpperCase()}</span> <span class="grow"></span><small>${Math.round((t.opacity ?? 1) * 100)}%</small></label><label class="row">不透明度<input aria-label="不透明度" type="range" min="0" max="1" step=".01" value="${t.opacity ?? 1}" oninput="previewText({opacity:+value})" onchange="updateText({opacity:+value})"></label>
+ <div class="row" style="justify-content:space-between">${["#ffffff", "#18212c", "#ffda55", "#ff775c", "#71cbac", "#598eff", "#a78bf6"].map((c) => `<button title="${c}" class="swatch ${active(!t.autoInk && c === t.color)}" style="background:${c}" onclick="updateText({color:'${c}'})"></button>`).join("")}</div></div>
+ <div class="block"><h3>文字效果</h3>${effect("描边", "stroke")}${effect("阴影", "shadow")}${effect("背景", "bg")}${effect("渐变", "gradient")}${effect("空心", "hollow")}${effect("发光", "glow")}${effect("立体", "depth")}${effect("荧光笔", "highlight")}${effect("竖排", "vertical")}${columnControls(t)}
+${t.vertical ? "" : `<label class="row">行高<input type="range" min="1" max="2" step="0.05" value="${t.leading || 1.25}" oninput="previewText({leading:+value})" onchange="updateText({leading:+value})"></label>`}
 <label class="row">旋转<input type="range" min="-180" max="180" value="${t.angle || 0}" oninput="previewText({angle:+value})" onchange="updateText({angle:+value})">${t.angle || 0}°</label></div>`;
   $("#copy").value = t.text;
 }
@@ -619,6 +653,7 @@ function liveCopy(text) {
   if (row) row.textContent = text || "空文字框";
 }
 function render() {
+  groupPreview = null;
   textPreview = {};
   draw();
   showLibrary();
@@ -632,15 +667,16 @@ function startTextDrag(e, box, id) {
   if (!box.isConnected) return;
   cancelTextDrag?.();
   textPreview = {};
-  selection = "text";
+  const grouped = !!s.texts.find((t) => t.id === id)?.group && currentText()?.id !== id;
+  selection = grouped ? "group" : "text";
   textId = id;
   $("#pictures .selected")?.classList.remove("selected");
   markSelection();
   showProps();
   props.scrollTop = 0;
-  if (tab === 3 || tab === 5) showLibrary();
-  const x = parseFloat(box.style.left),
-    y = parseFloat(box.style.top);
+  if (tab === 3 || tab === 5 || tab === 6) showLibrary();
+  const drag = grouped ? groupDrag() : null;
+  const [x, y] = drag ? [drag.x, drag.y] : [parseFloat(box.style.left), parseFloat(box.style.top)];
   const guides = $("#centerGuides");
   const r = cover.getBoundingClientRect();
   box.setPointerCapture(e.pointerId);
@@ -654,10 +690,13 @@ function startTextDrag(e, box, id) {
       dy = a.clientY - e.clientY;
     if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
     moved = true;
-    previewText({ x: snap(x + (100 * dx) / r.width, r.width), y: snap(y + (100 * dy) / r.height, r.height) });
+    let left = snap(x + (100 * dx) / r.width, r.width),
+      top = snap(y + (100 * dy) / r.height, r.height);
+    if (drag) [left, top] = drag.move(left, top);
+    else previewText({ x: left, y: top });
     guides.hidden = false;
-    guides.classList.toggle("snap-x", parseFloat(box.style.left) === 50);
-    guides.classList.toggle("snap-y", parseFloat(box.style.top) === 50);
+    guides.classList.toggle("snap-x", left === 50);
+    guides.classList.toggle("snap-y", top === 50);
   }
   function finish(a) {
     const commit = a?.type === "pointerup" && box.isConnected;
@@ -669,6 +708,13 @@ function startTextDrag(e, box, id) {
     guides.className = "";
     textPreview = {};
     if (!moved) return;
+    if (grouped) {
+      const texts = groupPreview;
+      groupPreview = null;
+      if (commit && texts) change({ texts });
+      else paintLabels();
+      return;
+    }
     const left = parseFloat(box.style.left),
       top = parseFloat(box.style.top);
     if (commit && (left !== x || top !== y)) updateText({ x: left, y: top }, id);

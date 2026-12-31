@@ -1,5 +1,6 @@
 // Lucide · see lucide-LICENSE.txt
 const icons = {
+  journal: '<path d="M4 4h16v16H4zM8 4v16M11 8h6M11 12h3M17 12v5M14 12v5"/>',
   "undo-2":
     '<path d="M9 14 4 9l5-5" />\n  <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" />',
   "redo-2":

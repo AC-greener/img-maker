@@ -16,6 +16,22 @@ pnpm cover render --dir "$WORK" --template '街头' \
   --text '街头人像的三个构图技巧' --scale 2 --format png --output '街头-01'
 ```
 
+### 日杂排版
+
+`pnpm cover list` 无需工作文件夹也可查看 `magazines`（版式名、风格、是否整版及可替换文字顺序）、`poems`（主题、日语和中文释义）、`palettes`（颜色名）、`ornaments`（装饰列表）。
+
+```sh
+pnpm cover render --dir "$WORK" --magazine '生活月刊' \
+  --photo '/path/lake.jpg' --text '風の中で。' --output '湖畔月刊'
+```
+
+- `--magazine` 保留当前画布或 `--template` 指定模板的照片、比例与布局，**只在输出副本中清空原文字、装饰和杂志留白**，再套用内置版式。如果只是换图改字，保留已编辑的日杂图层，请省略 `--magazine`。
+- 用 `--text` 按列表顺序替换文字，可直接传 `poems` 中的日文。日期、地点和署名是普通文字，不解析 EXIF，不推测或编造拍摄信息。
+- `--ornament 12` 追加写真印章（编号从 0 开始，可重复传参，在画布中间竖向排列）。`--palette '墨黑'` 统一设置输出副本的文字和装饰颜色；省略则保留自动明暗或预设颜色。检查浅色留白上的对比度。
+- 批量任务同样支持 `"magazine":"生活月刊"`、`"palette":"墨黑"`、`"ornament":[12]`。
+
+### 批量和交付
+
 - 批量：用 `pnpm cover render --dir "$WORK" --batch /path/jobs.json`，参数文件为以下形式。先向用户说明份数和输出位置。图片路径相对于命令执行目录或使用绝对路径。
 
 ```json

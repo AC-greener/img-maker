@@ -9,6 +9,15 @@
 3. 「存为模板」保存一份独立快照。下次在模板面板点选，更换照片和文字，预览后应用。模板不会随实例改变。底栏的参考比例只用于预览，不出现在成品中。
 4. 导出 JPG / PNG / WebP，可选 1–3 倍或自定义宽度，PNG 可选透明底。按原图渲染，单张上限 4800 万像素、长边 16384 像素；内存不足时请降低尺寸。
 
+## 日杂排版
+
+导入照片、确定画布比例后，点左侧 **日杂排版**。缩略图使用当前照片和裁切，10 种风格各有 2 组文字和 1 套整版。
+
+- **文字组合**直接叠加；**整版模板**保留照片和拼图，加入刊头与留白，并将底色设为白色、关闭蒙版、清零外边距与圆角。选中已有日杂组合时，套用新版式默认替换这组，也可勾选叠加。留白属于画布，可单独移除。
+- 单击选整组，拖动定位，右侧可相对缩放、旋转、选 8 种颜色或按各层背景明暗自动选黑白。双击单独编辑文字或装饰，点「返回组合」恢复整组编辑。解组后可在「图层」勾选多个独立图层重新组合。
+- 竖排可调每列字数、列间距、字间距和换列方向，换行手动分列。短双位数字合排，拉丁字母侧排。文案库提供 7 个主题、21 条带中文释义的日语文案，选中文字后点文案可保留样式替换内容，否则新建竖排文字。长文案请检查是否需要调小字号或分列。
+- **装饰**提供 18 个选项。署名、地点、日期都是示例文字，手动修改，不读取 EXIF，也无需个人资料。条码仅装饰用。修改后可「存为模板」复用。
+
 ## 本地数据
 
 无账户、后端、远程图库或本地常驻服务。站点仅提供网页、脚本、字体等静态资源。**默认保存在当前浏览器配置文件中当前域名的 IndexedDB**，不同域名、浏览器、无痕窗口不互通。清除站点数据或浏览器清理空间可能导致数据丢失。已选照片会复制到浏览器，图库按文件内容去重。只自动保存一张当前画布，撤销历史只保留在本次会话。请留意顶栏状态，避免多标签页同时编辑。
@@ -25,15 +34,17 @@ Node 24、pnpm 10。`pnpm install --frozen-lockfile`，`pnpm test`（TypeScript�
 
 ```sh
 uv run --with playwright --with pillow python tests/browser.py
+uv run --with playwright --with pillow python tests/magazine.py
 # 或针对指定的正式站点，在临时无头浏览器中测试
 uv run --with playwright --with pillow python tests/browser.py https://img-maker.pages.dev/
+uv run --with playwright --with pillow python tests/magazine.py https://img-maker.pages.dev/
 ```
 
 测试用独立临时浏览器和浏览器私有文件系统目录模拟系统目录选择结果，不访问真实用户工作文件夹。示例照片仅用于原型与测试。`pnpm build` 生成 `dist/`；只发布此目录：`wrangler pages deploy dist --project-name img-maker --branch main`。不在项目内保存 Cloudflare 凭据。
 
 ## 实现范围
 
-当前版本为静态 HTML/CSS/JS 编辑器 + TypeScript 共享模型和 Canvas 2D 渲染器 + Zod 文件校验 + IndexedDB。CLI 运行本机无头 Chrome，调用同一渲染器。`docs/PRD.md`、`docs/ARCHITECTURE.md` 是需求与候选方案，不是已交付清单。尚未实现任意拆分/合并格子、自由图片叠层、局部富文本与弧形字、图层多选分组、网页批量生成、外部变更请求队列和自动冲突合并。
+当前版本为静态 HTML/CSS/JS 编辑器 + TypeScript 共享模型和 Canvas 2D 渲染器 + Zod 文件校验 + IndexedDB。CLI 运行本机无头 Chrome，调用同一渲染器。`docs/PRD.md`、`docs/ARCHITECTURE.md` 是需求与候选方案，不是已交付清单。尚未实现任意拆分/合并格子、自由图片叠层、局部富文本与弧形字、网页批量生成、外部变更请求队列和自动冲突合并。
 
 ## 字体来源
 
@@ -47,5 +58,7 @@ uv run --with playwright --with pillow python tests/browser.py https://img-maker
 | 11 | 思源黑体 · 特粗 | [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) | 900 字重，和 2 号共用 `notosanssc-LICENSE.txt` |
 | 12 | 龙藏体 | [Long Cang 2.001](https://github.com/google/fonts/tree/main/ofl/longcang) | Regular，TTF 转 WOFF2 |
 | 13 | 缝合像素体 | [Fusion Pixel 2026.11.10](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) | 12px 比例简中原版 WOFF2，附各上游授权 |
+| 14 | 日系 · しっぽり明朝 | [Shippori Mincho](https://github.com/google/fonts/tree/main/ofl/shipporimincho) | Regular，TTF 转 WOFF2 |
+| 15 | 日系 · Zen 角黑 | [Zen Kaku Gothic New](https://github.com/google/fonts/tree/main/ofl/zenkakugothicnew) | Medium，TTF 转 WOFF2 |
 
 图标来自 Lucide，附带许可文件。

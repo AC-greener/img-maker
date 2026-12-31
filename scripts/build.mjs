@@ -9,6 +9,7 @@ for (const file of [
   "icons.js",
   "library.js",
   "dialogs.js",
+  "issue-panel.js",
   "fonts",
   "_headers",
 ])

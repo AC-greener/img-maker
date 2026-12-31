@@ -576,7 +576,7 @@ button.remove:hover:not(:disabled) {
   background: var(--pale);
   color: var(--blue);
 }
-.layer-row button:first-child {
+.layer-row button:has([data-layer]) {
   flex: 1;
   min-width: 0;
   justify-content: flex-start;
@@ -1234,4 +1234,99 @@ dialog textarea {
 #props .field input[type="range"] {
   width: 0;
   flex: 1;
+}
+@font-face {
+  font-family: Shippori;
+  src: url(fonts/shipporimincho.woff2);
+}
+@font-face {
+  font-family: ZenKaku;
+  src: url(fonts/zenkakugothicnew.woff2);
+}
+.issue-tabs button {
+  padding: 0 4px;
+  font-size: 12px;
+}
+.issue-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+.issue-grid button {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  padding: 0 0 5px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.issue-grid canvas {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  background: #f6f7fa;
+  border: 1px solid var(--line);
+}
+.issue-grid button:hover canvas,
+.issue-grid button.on canvas {
+  border-color: var(--blue);
+}
+.issue-grid button small,
+.member span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.issue-stack {
+  margin: 9px 0;
+  cursor: pointer;
+  font-size: 12px;
+}
+.issue-stack input,
+[data-join] {
+  height: auto;
+  accent-color: var(--blue);
+}
+.poem {
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  display: grid;
+  justify-content: start;
+  padding: 14px 8px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.poem span {
+  font:
+    17px/1.6 Shippori,
+    serif;
+}
+.join {
+  margin-top: 10px;
+}
+.text-box.group-selected {
+  outline: 1px dashed #4786ff;
+  outline-offset: 2px;
+}
+.inks {
+  justify-content: space-between;
+  gap: 4px;
+}
+.member span {
+  flex: 1;
+  text-align: left;
+}
+.member .ico {
+  flex: none;
+}
+#props .row input[type="range"] {
+  min-width: 0;
+  flex: 1;
+}
+#props .row select,
+#props .row [aria-label="每列字数"] {
+  margin-left: auto;
+  width: 110px;
 }

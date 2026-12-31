@@ -34,6 +34,8 @@ export const typefaces = [
   ["思源黑体 · 特粗", "Poster"],
   ["龙藏体", "LongCang"],
   ["缝合像素体", "FusionPixel"],
+  ["日系 · しっぽり明朝", "Shippori"],
+  ["日系 · Zen 角黑", "ZenKaku"],
 ];
 export const gridNames = [
   "单图",
@@ -62,7 +64,23 @@ const frame = z.object({
   flip: z.boolean().optional(),
 });
 const flag = z.boolean().optional();
-export const decorations = ["矩形", "圆形", "线条", "箭头", "手绘圈", "取景框", "圆角条", "胶带"];
+export const decorations = [
+  "矩形",
+  "圆形",
+  "线条",
+  "箭头",
+  "手绘圈",
+  "取景框",
+  "圆角条",
+  "胶带",
+  "装饰条码",
+  "虚线",
+  "十字",
+  "圆环",
+  "方框",
+  "写真印章",
+  "日之丸印",
+];
 const text = z.object({
   shape: idx(decorations.length).optional(),
   opacity: unit.optional(),
@@ -84,6 +102,12 @@ const text = z.object({
   italic: flag,
   underline: flag,
   vertical: flag,
+  perColumn: z.int().min(1).max(100).optional(),
+  columnGap: z.number().min(0).max(120).optional(),
+  leftToRight: flag,
+  group: z.int().positive().optional(),
+  autoInk: flag,
+  magazine: z.string().max(50).optional(),
   glow: flag,
   hollow: flag,
   gradient: flag,
@@ -103,6 +127,8 @@ export const design = z
     margin: z.int().min(0).max(100),
     radius: z.int().min(0).max(200),
     background: color,
+    // Paper above, beside and below the whole photo grid (percent).
+    paper: z.tuple([percent.max(35), percent.max(25), percent.max(35)]).optional(),
     shade: z.boolean(),
     photo: z.array(frame).max(9),
     texts: z.array(text).max(200),
@@ -134,9 +160,14 @@ export function cells(d: Doc) {
     l = d.layout;
   const cols = [1, 2, 1, 2, 2, 2, 3, 1, 3, 3, 2][l],
     rows = [1, 1, 2, 2, 2, 2, 1, 3, 3, 2, 3][l];
-  const margin = Math.min(d.margin, Math.floor(Math.min(w, h) * 0.25));
-  const innerW = w - 2 * margin,
-    innerH = h - 2 * margin;
+  const [topPct, sidePct, bottomPct] = d.paper ?? [0, 0, 0];
+  const side = Math.round((w * sidePct) / 100),
+    header = Math.round((h * topPct) / 100);
+  const photoW = w - 2 * side,
+    photoH = h - header - Math.round((h * bottomPct) / 100);
+  const margin = Math.min(d.margin, Math.floor(Math.min(photoW, photoH) * 0.25));
+  const innerW = photoW - 2 * margin,
+    innerH = photoH - 2 * margin;
   const gap = Math.min(d.gap, Math.floor(Math.min(innerW / cols, innerH / rows) * 0.9));
   const stepX = (innerW + gap) / cols,
     stepY = (innerH + gap) / rows;
@@ -147,8 +178,8 @@ export function cells(d: Doc) {
     const left = Math.round(x * stepX),
       top = Math.round(y * stepY);
     return {
-      x: margin + left,
-      y: margin + top,
+      x: side + margin + left,
+      y: header + margin + top,
       w: l === 3 && !i ? innerW : Math.round((x + 1) * stepX) - gap - left,
       h: l === 4 && !i ? innerH : Math.round((y + 1) * stepY) - gap - top,
     };

@@ -92,15 +92,18 @@ function openDesign(doc, reset = false) {
   textId = null;
   crop = false;
   zoom = 1;
-  nextTextId = Math.max(nextTextId, ...doc.texts.map((t) => t.id + 1));
+  nextTextId = Math.max(nextTextId, ...doc.texts.map((t) => Math.max(t.id, t.group || 0) + 1));
   if (reset) {
     s = structuredClone(doc);
     states = [structuredClone(s)];
     historyIndex = 0;
     render();
-  } else change(structuredClone(doc));
+  } else change({ paper: undefined, ...structuredClone(doc) });
 }
 async function initialize() {
+  // Register only after all editor scripts have loaded: fit() renders the active layers.
+  new ResizeObserver(fit).observe(stage);
+  document.fonts.addEventListener("loadingdone", fit);
   try {
     const data = await Maker.getWorkspace();
     if (data) {
@@ -360,7 +363,7 @@ function backgroundControl() {
   return `<label class="field">画布底色<span class="grow"></span><input type="color" value="${s.background}" oninput="pictures.style.background=value" onchange="change({background:value})"></label>`;
 }
 function layoutPanel() {
-  return `<div class="grid layouts">${counts.map((n, i) => `<button class="layout l${i} ${active(i === s.layout)}" title="${gridNames[i]}" onclick="chooseLayout(${i})">${"<span></span>".repeat(n)}</button>`).join("")}</div>${gapControls()}${[
+  return `${paperControl()}<div class="grid layouts">${counts.map((n, i) => `<button class="layout l${i} ${active(i === s.layout)}" title="${gridNames[i]}" onclick="chooseLayout(${i})">${"<span></span>".repeat(n)}</button>`).join("")}</div>${gapControls()}${[
     ["外边距", "margin", 100],
     ["圆角", "radius", 200],
   ]
@@ -485,7 +488,13 @@ function moveLayer(id, step) {
   change({ texts });
 }
 function shapePanel() {
-  return `<div class="grid decorations">${Maker.decorations.map((name, i) => `<button onclick="addShape(${i})"><span>${["▬", "●", "━", "⟶", "◯", "⛶", "▰", "▱"][i]}</span>${name}</button>`).join("")}</div><p class="hint">拖动元素调整位置，在图层中排列前后顺序。</p>`;
+  return `<div class="grid decorations">${Maker.decorations
+    .slice(0, 8)
+    .map(
+      (name, i) =>
+        `<button onclick="addShape(${i})"><span>${["▬", "●", "━", "⟶", "◯", "⛶", "▰", "▱"][i]}</span>${name}</button>`,
+    )
+    .join("")}</div><p class="hint">拖动元素调整位置，在图层中排列前后顺序。</p>`;
 }
 function addShape(shape) {
   addText({
@@ -501,7 +510,7 @@ function addShape(shape) {
 function shapeProperties(t) {
   return (
     label("元素属性", "right") +
-    `<div class="block"><div class="row text-actions"><h3>${Maker.decorations[t.shape]}</h3><span class="grow"></span><button onclick="duplicateText()">${icon("copy")}复制</button><button class="remove" onclick="deleteText()">${icon("trash-2")}删除</button></div><label class="field">颜色<span class="grow"></span><input type="color" value="${t.color}" oninput="previewText({color:value})" onchange="updateText({color:value})"></label>${[
+    `<div class="block"><div class="row text-actions"><h3>${Maker.decorations[t.shape]}</h3><span class="grow"></span><button onclick="duplicateText()">${icon("copy")}复制</button><button class="remove" onclick="deleteText()">${icon("trash-2")}删除</button></div>${groupLink(t)}${effect("自动适配明暗", "autoInk")}<label class="field">颜色<span class="grow"></span><input type="color" value="${t.color}" oninput="previewText({color:value})" onchange="updateText({color:value})"></label>${[
       ["大小", "size", 12, 300, 1],
       ["宽高比", "stretch", 0.2, 5, 0.05],
       ["不透明度", "opacity", 0, 1, 0.01],
