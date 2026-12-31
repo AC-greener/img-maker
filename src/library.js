@@ -20,12 +20,23 @@ function snapshot() {
   return {
     schemaVersion: 1,
     revision: crypto.randomUUID(),
+    ...(cloud ? { pending: true } : {}),
+    ...(currentProject ? { active: currentProject.id } : {}),
+    projects: structuredClone(projects),
     current: structuredClone(s),
     templates: structuredClone(samples),
-    gallery: order.map((id) => ({ id, name: names[id], favorite: favorites.has(id) })),
+    gallery: [...order, ...hiddenAssets].map((id) => ({
+      id,
+      name: names[id],
+      ...(cloud && !favorites.has(id) ? {} : { favorite: favorites.has(id) }),
+      ...(hiddenAssets.has(id) ? { removed: true } : {}),
+      ...(thumbIds.has(id) ? { thumb: thumbIds.get(id) } : {}),
+    })),
   };
 }
-function persist() {
+function persist(capture = true) {
+  if (capture) captureProject();
+  tidyAssets();
   dirty = true;
   status("正在保存…");
   clearTimeout(saveTimer);
@@ -41,10 +52,14 @@ async function flush() {
         added = new Map(pendingAssets),
         removed = [...removedAssets];
       dirty = false;
-      await Maker.commit(data, added, removed, revision);
+      await Maker.commit(data, added, removed, revision, cloud ? baseState : undefined);
       revision = data.revision;
       for (const [id, value] of added) if (pendingAssets.get(id) === value) pendingAssets.delete(id);
       for (const id of removed) removedAssets.delete(id);
+      if (cloud) {
+        queueSync();
+        continue;
+      }
       status("已保存到浏览器", "ok");
       if (directory) {
         status("正在同步文件夹…");
@@ -69,7 +84,7 @@ async function flush() {
   }
 }
 window.addEventListener("beforeunload", (e) => {
-  if (dirty || saving) {
+  if (!leaving && (dirty || saving || importing)) {
     e.preventDefault();
     e.returnValue = true;
   }
@@ -81,8 +96,13 @@ function register(info, asset) {
   const { id, name, favorite } = info;
   if (photos[id]) return;
   names[id] = name;
-  photos[id] = URL.createObjectURL(asset.file);
+  photos[id] = asset.file.size ? URL.createObjectURL(asset.file) : "/api/file/" + id;
+  if (info.thumb) thumbIds.set(id, info.thumb);
   thumbnails[id] = URL.createObjectURL(asset.thumb);
+  if (info.removed) {
+    hiddenAssets.add(id);
+    return;
+  }
   if (favorite) favorites.add(id);
   order.push(id);
 }
@@ -105,6 +125,7 @@ async function initialize() {
   new ResizeObserver(fit).observe(stage);
   document.fonts.addEventListener("loadingdone", fit);
   try {
+    if (await initializeCloud()) return;
     const data = await Maker.getWorkspace();
     if (data) {
       const cached = await Promise.all(data.gallery.map((a) => Maker.getCached(a.id)));
@@ -114,7 +135,7 @@ async function initialize() {
       });
       samples = data.templates;
       revision = data.revision;
-      openDesign(data.current, true);
+      restoreProjects(data);
       status("已保存到浏览器", "ok");
     } else {
       render();
@@ -133,7 +154,7 @@ async function initialize() {
       }
     }
   } catch (err) {
-    status("本机存储读取失败", "warning");
+    status(cloud ? "云端读取失败 · 点击重试" : "本机存储读取失败", "warning");
     toast(err.message);
     render();
   } finally {
@@ -168,6 +189,7 @@ async function connectFolder(resume = false) {
       await loadAssets(external.gallery, dir);
       const existing = new Set(samples.map((t) => JSON.stringify(t)));
       samples.push(...external.templates.filter((t) => !existing.has(JSON.stringify(t))));
+      for (const p of external.projects || []) if (!projects.some((v) => v.id === p.id)) projects.push(p);
       openDesign(external.current);
     }
     await Maker.remember(dir);
@@ -223,9 +245,12 @@ async function importPhotos(files, index) {
         continue;
       }
       try {
-        const id = await Maker.fingerprint(file);
+        const source = cloud ? await Maker.cloudPhoto(file) : file;
+        const id = await Maker.fingerprint(source);
+        hiddenAssets.delete(id);
         if (!photos[id]) {
-          const data = await Maker.cacheAsset(file);
+          const data = await Maker.cacheAsset(source);
+          if (cloud) thumbIds.set(id, await Maker.fingerprint(data.thumb));
           register({ id, name: file.name }, data);
           removedAssets.delete(id);
           pendingAssets.set(id, data);
@@ -307,19 +332,21 @@ function tiles() {
       .join("") ||
     (order.length
       ? emptyPanel("search", "没有匹配的照片", "试试其他关键词或取消收藏筛选")
-      : emptyPanel("images", "图库还是空的", "拖入多张照片放进图库<br>原图只保存在你的设备上"))
+      : emptyPanel(
+          "images",
+          "图库还是空的",
+          "拖入多张照片放进图库<br>" + (cloud ? "仅同步压缩图，原图留在本机" : "原图只保存在你的设备上"),
+        ))
   );
 }
 function galleryPanel() {
-  return `<button class="primary full" onclick="$('#upload').click()">${icon("upload")}导入照片</button><div class="search">${icon("search")}<input placeholder="搜索照片" value="${esc(filter)}" oninput="filter=value;$('#grid').innerHTML=tiles()"></div><div class="row filters"><h3>${starredOnly ? "我的收藏" : "全部照片"}　<small>${starredOnly ? favorites.size : order.length}</small></h3><button class="${active(starredOnly)}" onclick="starredOnly=!starredOnly;showLibrary()">${starredOnly ? "查看全部" : "收藏"}</button><button title="倒序排列" onclick="order.reverse();persist();showLibrary()">${icon("list-filter")}</button></div><div class="grid" id="grid">${tiles()}</div>`;
+  return `<button class="primary full" onclick="$('#upload').click()">${icon("upload")}导入照片</button><div class="search">${icon("search")}<input placeholder="搜索照片" value="${esc(filter)}" oninput="filter=value;$('#grid').innerHTML=tiles()"></div><div class="row filters"><h3>${starredOnly ? "我的收藏" : "全部照片"}　<small>${starredOnly ? favorites.size : order.length}</small></h3><button class="${active(starredOnly)}" onclick="starredOnly=!starredOnly;showLibrary()">${starredOnly ? "查看全部" : "收藏"}</button><button title="倒序排列" onclick="order.reverse();persist(false);showLibrary()">${icon("list-filter")}</button></div><div class="grid" id="grid">${tiles()}</div>`;
 }
 function manage(id) {
-  const used = [s, ...samples.map((t) => t.doc)].some((d) =>
-    d.photo.slice(0, counts[d.layout]).some((f) => f.id === id),
-  );
+  const used = Maker.references([...projects, ...samples].map((p) => p.doc)).has(id);
   showDialog(
     "管理照片",
-    `<img class="full" height="180" style="object-fit:contain" src="${thumbnails[id]}"><label class="row">名称<input id="photoName" maxlength="200" value="${esc(names[id])}"></label><label class="row"><input id="fav" type="checkbox" ${favorites.has(id) ? "checked" : ""}>收藏照片</label><p>${used ? "画布或模板正在使用，替换后才可删除。" : "删除会清除此照片的撤销记录，不会删除已复制到文件夹的原图。"}</p><button class="remove line" ${used ? "disabled" : ""} onclick="removeAsset('${id}')">删除照片</button><button class="primary full" onclick="saveAsset('${id}')">确定</button>`,
+    `<img class="full" height="180" style="object-fit:contain" src="${thumbnails[id]}"><label class="row">名称<input id="photoName" maxlength="200" value="${esc(names[id])}"></label><label class="row"><input id="fav" type="checkbox" ${favorites.has(id) ? "checked" : ""}>收藏照片</label><p>${used ? "移出图库后，使用这张照片的项目和模板会继续保留它。" : "删除会清除此照片的撤销记录，不会删除已复制到文件夹的原图。"}</p><button class="remove line" onclick="removeAsset('${id}')">移出图库</button><button class="primary full" onclick="saveAsset('${id}')">确定</button>`,
   );
 }
 function saveAsset(id) {
@@ -331,22 +358,12 @@ function saveAsset(id) {
   showLibrary();
 }
 function removeAsset(id) {
-  if (!confirm("从浏览器图库删除这张照片？")) return;
-  for (const map of [photos, thumbnails]) {
-    URL.revokeObjectURL(map[id]);
-    delete map[id];
-  }
+  if (!confirm("从图库移除这张照片？项目和模板中使用的照片将保留。")) return;
   order = order.filter((a) => a !== id);
   favorites.delete(id);
-  delete names[id];
-  pendingAssets.delete(id);
-  removedAssets.add(id);
-  for (const d of [s, ...samples.map((t) => t.doc)])
-    d.photo = d.photo.map((f) => (f.id === id ? makePhoto(null) : f));
-  states = [structuredClone(s)];
-  historyIndex = 0;
+  hiddenAssets.add(id);
   dialog.close();
-  persist();
+  persist(false);
   render();
 }
 function chooseLayout(layout) {
@@ -463,7 +480,7 @@ function editTemplate(i) {
   draft = structuredClone(doc);
   showDialog(
     "套用 · " + name,
-    `<img id="template-preview" alt="模板预览">${doc.photo.map((p, k) => `<label class="row">图片 ${k + 1}<select onchange="draft.photo[${k}]=makePhoto(value||null);refreshDraft()"><option value="">空白</option>${order.map((id) => `<option value="${id}" ${id === p.id ? "selected" : ""}>${esc(names[id])}</option>`).join("")}</select></label>`).join("")}${doc.texts.map((t, k) => (t.hidden || t.shape != null ? "" : `<label>文字 ${k + 1}<textarea maxlength="2000" rows="2" oninput="draft.texts[${k}].text=value;refreshDraft()">${esc(t.text)}</textarea></label>`)).join("")}<button class="primary full" onclick="dialog.close();openDesign(draft);openTab(2)">应用到画布</button>`,
+    `<img id="template-preview" alt="模板预览">${doc.photo.map((p, k) => `<label class="row">图片 ${k + 1}<select onchange="draft.photo[${k}]=makePhoto(value||null);refreshDraft()"><option value="">空白</option>${(p.id && hiddenAssets.has(p.id) ? [p.id, ...order] : order).map((id) => `<option value="${id}" ${id === p.id ? "selected" : ""}>${esc(names[id])}</option>`).join("")}</select></label>`).join("")}${doc.texts.map((t, k) => (t.hidden || t.shape != null ? "" : `<label>文字 ${k + 1}<textarea maxlength="2000" rows="2" oninput="draft.texts[${k}].text=value;refreshDraft()">${esc(t.text)}</textarea></label>`)).join("")}<button class="primary full" onclick="dialog.close();openDesign(draft);openTab(2)">应用到画布</button>`,
   );
   refreshDraft();
 }

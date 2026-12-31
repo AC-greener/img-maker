@@ -4,3 +4,6 @@ dist/
 .wrangler/
 .local/
 test-results/
+
+.dev.vars*
+.env*

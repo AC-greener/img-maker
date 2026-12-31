@@ -1,4 +1,6 @@
-# 用本地 Agent 生成封面
+# 用 Agent 生成封面
+
+## 本地模式（默认）
 
 先在正式站点「文件 → 连接工作文件夹」选专用目录，等顶栏显示「已同步到文件夹」。需要套用模板时，先存一个模板。将该目录和用于替换的照片路径提供给 Codex 或 Claude Code。无需另启网页或本地服务。
 
@@ -42,3 +44,23 @@ pnpm cover render --dir "$WORK" --magazine '生活月刊' \
 ```
 
 - 命令把新增原图按内容摘要放入 `gallery/`，在 `exports/` 创建成品和 `.cover.json`，不改浏览器选区、当前画布或模板。检查成品后交付两个文件的路径。需要精修时，网页连接同一工作文件夹后打开 `.cover.json`。跨设备请复制整个工作文件夹。
+
+
+## 私人云端（需明确授权）
+
+登录后从「我的账号 → Agent 授权」生成令牌（只显示一次，90 天有效，重发或撤销后旧令牌立即失效）。由用户通过安全的环境配置注入 `IMG_MAKER_TOKEN`，不要打印令牌、写进仓库或放进聊天和 CLI 参数。令牌拥有整个私人工作区的读写权限；网页退出不会撤销令牌。可复用说明见 [SKILL.md](../skills/img-maker/SKILL.md)。
+
+```sh
+pnpm cover list --cloud
+# 只导出，基于指定项目，不修改云端
+pnpm cover render --cloud --dir "$WORK" --project "$PROJECT_ID" --output '封面预览'
+# 将用户授权的图片压缩并加入图库
+pnpm cover upload --cloud --photo '/path/a.jpg'
+# 新建云端项目，使用图库照片和模板，同时生成本地成品和设计文件
+pnpm cover render --cloud --dir "$WORK" --template '街头' --ratio 3:4 \
+  --photo "cloud:$PHOTO_ID" --text '街头人像' --save '街头人像第一期'
+# 仅在明确授权覆盖时使用
+pnpm cover render --cloud --dir "$WORK" --project "$PROJECT_ID" --update --text '新标题'
+```
+
+`--cloud` 默认读当前项目；`--dir` 在云端模式只决定本地 `exports/` 的位置。指定 `--save` 或 `--update` 时，传入的本地照片也会压缩并加入云端图库。仅导出时传入的新照片不会上传，`.cover.json` 不嵌入图像，未保存到图库的照片需另行保留。涉及同一项目的同步以最后一次写入为准。不要把图库列表或用户照片发送给无关服务。

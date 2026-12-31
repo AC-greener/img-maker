@@ -24,13 +24,17 @@
           <circle cx="11.5" cy="12" r="1.6" fill="white" /></svg
         >Img Maker</strong
       >
-      <i></i><button onclick="modal('file')">文件 <b data-i="chevron-down"></b></button><i></i
+      <i></i><button onclick="myProjects()"><b data-i="folder-open"></b>我的项目</button
+      ><button class="on" onclick="newCanvas()"><b data-i="plus"></b>新建画布</button
+      ><button onclick="modal('file')">文件 <b data-i="chevron-down"></b></button><i></i
       ><button title="撤销" id="undo" onclick="historyMove(-1)" data-i="undo-2"></button
       ><button title="重做" id="redo" onclick="historyMove(1)" data-i="redo-2"></button>
-      <button class="ratio" id="ratio" onclick="modal('ratio')"></button><span class="grow"></span
-      ><button id="status" onclick="modal('file')">正在读取本地数据</button>
+      <button class="ratio" id="ratio" onclick="modal('ratio')"></button
+      ><button id="projectName" onclick="renameProject()">未命名作品</button><span class="grow"></span>
+      <button id="status" onclick="statusAction()">正在读取本地数据</button>
       <button class="line" onclick="modal('save')"><b data-i="bookmark"></b>存为模板</button
-      ><button class="primary" onclick="modal('export')"><b data-i="download"></b>导出图片</button>
+      ><button class="primary" onclick="modal('export')"><b data-i="download"></b>导出图片</button
+      ><button id="account" onclick="accountPanel()">登录</button>
     </header>
     <main>
       <nav></nav>
@@ -100,6 +104,8 @@
     <script src="app.js"></script>
     <script src="library.js"></script>
     <script src="issue-panel.js"></script>
+    <script src="projects.js"></script>
+    <script src="cloud.js"></script>
     <script src="dialogs.js"></script>
   </body>
 </html>

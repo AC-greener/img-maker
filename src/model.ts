@@ -136,12 +136,36 @@ export const design = z
   .refine(
     (d) => d.photo.length >= counts[d.layout] && new Set(d.texts.map((t) => t.id)).size === d.texts.length,
   );
-export const asset = z.object({ id: assetId, name: z.string().max(512), favorite: flag });
+export const asset = z.object({
+  id: assetId,
+  name: z.string().max(512),
+  favorite: flag,
+  removed: flag,
+  thumb: assetId.optional(),
+});
+export const project = z.object({
+  id: z.uuid(),
+  name: z.string().min(1).max(100),
+  updated: z.int().nonnegative(),
+  doc: design,
+  preview: assetId.optional(),
+});
+export const template = z.object({ name: z.string().max(100), doc: design });
+export const cloudState = z.object({
+  version: z.int().nonnegative(),
+  active: z.uuid().nullable(),
+  projects: z.array(project),
+  templates: z.array(template),
+  gallery: z.array(asset.extend({ thumb: assetId })),
+});
 export const workspace = z.object({
   schemaVersion: z.literal(1),
   revision: z.uuid(),
   current: design,
-  templates: z.array(z.object({ name: z.string().max(100), doc: design })),
+  templates: z.array(template),
+  pending: flag,
+  projects: z.array(project).optional(),
+  active: z.uuid().optional(),
   gallery: z.array(asset),
 });
 export const recipe = z.object({ doc: design, assets: z.array(asset) });

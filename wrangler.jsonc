@@ -1,0 +1,14 @@
+{
+  "name": "img-maker",
+  "compatibility_date": "2025-10-01",
+  "pages_build_output_dir": "dist",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "img-maker-workspace",
+      "database_id": "657f3ab8-0dff-4dcc-acfb-8db2af52d5d7",
+    },
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "img-maker-private" }],
+  "env": { "preview": { "d1_databases": [], "r2_buckets": [] } },
+}

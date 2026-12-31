@@ -1,0 +1,14 @@
+{
+  "name": "img-maker-login",
+  "main": "index.js",
+  "compatibility_date": "2025-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "img-maker-workspace",
+      "database_id": "657f3ab8-0dff-4dcc-acfb-8db2af52d5d7",
+    },
+  ],
+}

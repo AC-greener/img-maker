@@ -1,3 +1,4 @@
+import { openCloud } from "./cloud.mjs";
 import { readFile, writeFile, mkdir, access } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -5,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { basename, resolve, join } from "node:path";
 import { magazines, ornaments, palettes, poems, applyMagazine } from "../src/magazine.ts";
 import { chromium } from "playwright";
-import { design, workspace, counts, dimensions, gridNames, typefaces } from "../src/model.ts";
+import { design, workspace, counts, presets, dimensions, gridNames, typefaces } from "../src/model.ts";
 
 const {
   positionals: [command],
@@ -14,6 +15,11 @@ const {
   allowPositionals: true,
   options: {
     dir: { type: "string" },
+    cloud: { type: "boolean" },
+    project: { type: "string" },
+    save: { type: "string" },
+    update: { type: "boolean" },
+    ratio: { type: "string" },
     magazine: { type: "string" },
     palette: { type: "string" },
     ornament: { type: "string", multiple: true },
@@ -27,16 +33,31 @@ const {
     batch: { type: "string" },
   },
 });
-if (!["list", "render"].includes(command)) {
+if (!["list", "render", "upload"].includes(command)) {
   console.log(`pnpm cover list [--dir <工作文件夹>]
 pnpm cover render --dir <工作文件夹> [--template <名称>] [--magazine <版式>] [--palette <配色>] [--ornament <编号>] [--text <标题>] [--photo <路径>] [--layout <编号>] [--output <不带后缀的名称>] [--scale 1|2|3] [--format png|jpg|webp]
+云端：list --cloud；upload --cloud --photo <路径>；render --cloud --dir <导出目录> [--project <ID>] [--save <新项目名称> | --update] [--photo cloud:<ID>] [--ratio 3:4]
 可重复 --photo 和 --text，按图片格及可见文字框的顺序替换。--batch jobs.json 接受相同字段的数组。`);
   process.exit(0);
 }
 const root = resolve(args.dir || ".");
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const json = async (file) => JSON.parse(await readFile(file, "utf8"));
-const data = args.dir ? workspace.parse(await json(join(root, "workspace.json"))) : null;
+args.upload = command === "upload";
+if (!args.cloud && (args.project || args.save || args.update || args.upload))
+  throw new Error("请明确指定 --cloud");
+if (args.save !== undefined && (!args.save.trim() || args.save.length > 100))
+  throw new Error("项目名需为 1–100 个字符");
+if (args.update && (!args.project || args.save || args.batch))
+  throw new Error("覆盖时必须指定 --project，不可与 --save 或 --batch 同时使用");
+if (args.cloud && command === "render" && !args.dir) throw new Error("请用 --dir 指定本地导出目录");
+if (args.upload && !args.photo?.length) throw new Error("请指定 --photo");
+const remote = args.cloud ? await openCloud(args) : null;
+const data = remote
+  ? remote.data
+  : args.dir
+    ? workspace.parse(await json(join(root, "workspace.json")))
+    : null;
 if (command === "list") {
   console.log(
     JSON.stringify(
@@ -57,7 +78,8 @@ if (command === "list") {
           photos: counts[doc.layout],
           texts: doc.texts.filter((t) => !t.hidden && t.shape == null).map((t) => t.text),
         })),
-        gallery: data?.gallery,
+        gallery: data?.gallery.filter((a) => !a.removed),
+        projects: data?.projects?.map(({ id, name, updated }) => ({ id, name, updated })),
         current: data?.current,
       },
       null,
@@ -67,8 +89,8 @@ if (command === "list") {
   process.exit(0);
 }
 if (!data) throw new Error("请使用 --dir 指定已连接的工作文件夹");
-const jobs = args.batch ? await json(args.batch) : [args];
-if (!Array.isArray(jobs) || !jobs.length) throw new Error("批量文件应为非空数组");
+const jobs = args.upload ? [] : args.batch ? await json(args.batch) : [args];
+if (!Array.isArray(jobs) || (!args.upload && !jobs.length)) throw new Error("批量文件应为非空数组");
 const outputs = new Set();
 const plans = jobs.map((job, i) => {
   let doc = structuredClone(
@@ -82,6 +104,12 @@ const plans = jobs.map((job, i) => {
   const name = job.output ?? `cover-${Date.now()}-${i}`;
   if (!/^[^\\/\x00-\x1f]{1,100}$/.test(name) || outputs.has(name)) throw new Error("文件名无效或重复");
   outputs.add(name);
+  if (job.ratio) {
+    const ratio = presets.findIndex((p) => p[1] === job.ratio);
+    if (ratio === -1) throw new Error("无效的画布比例");
+    doc.ratio = ratio;
+    doc.custom = null;
+  }
   if (job.layout != null) doc.layout = Number(job.layout);
   if (!Number.isInteger(doc.layout) || !counts[doc.layout]) throw new Error("布局不存在");
   const count = counts[doc.layout];
@@ -146,7 +174,7 @@ for (const plan of plans) {
       if (e.code !== "ENOENT") throw e;
     }
   }
-  for (const file of plan.images) if (file) await access(file);
+  for (const file of plan.images) if (file && !(remote && file.startsWith("cloud:"))) await access(file);
   console.log("准备生成", plan.filename);
 }
 const browser = await chromium.launch({ headless: true, channel: process.env.CHROME_CHANNEL || "chrome" });
@@ -154,6 +182,10 @@ try {
   const page = await browser.newPage();
   await page.route(/^https?:/, (route) => route.abort());
   await page.addScriptTag({ path: join(dist, "core.js") });
+  if (args.upload) {
+    for (const file of args.photo) await remote.photo(page, file);
+    await remote.save();
+  }
   const css = await readFile(join(dist, "style.css"), "utf8");
   const fontIds = new Set(
     plans.flatMap(({ doc }) => doc.texts.filter((t) => !t.hidden && t.shape == null).map((t) => t.font)),
@@ -166,29 +198,37 @@ try {
       content: `@font-face {font-family:${family};src:url(data:font/woff2;base64,${src})}`,
     });
   }
-  await mkdir(join(root, "exports"), { recursive: true });
-  await mkdir(join(root, "gallery"), { recursive: true });
+  if (!args.upload) await mkdir(join(root, "exports"), { recursive: true });
+  if (!remote) await mkdir(join(root, "gallery"), { recursive: true });
   for (const { doc, images, scale, format, filename, recipe } of plans) {
     const assets = [],
       urls = {};
     for (const [i, frame] of doc.photo.entries()) {
       const file = images[i];
       if (!file && !frame.id) continue;
-      const bytes = await readFile(file || join(root, "gallery", frame.id));
+      const bytes = remote
+        ? file
+          ? await remote.photo(page, file)
+          : await remote.download(frame.id)
+        : await readFile(file || join(root, "gallery", frame.id));
       const id = createHash("sha256").update(bytes).digest("hex");
       if (!file && id !== frame.id) throw new Error("图库照片与工作区记录不匹配");
       if (file) {
-        try {
-          await writeFile(join(root, "gallery", id), bytes, { flag: "wx" });
-        } catch (e) {
-          if (e.code !== "EEXIST") throw e;
-        }
+        if (!remote)
+          try {
+            await writeFile(join(root, "gallery", id), bytes, { flag: "wx" });
+          } catch (e) {
+            if (e.code !== "EEXIST") throw e;
+          }
         doc.photo[i] = { id, x: 0.5, y: 0.5, scale: 1 };
       }
       if (!urls[id]) {
         assets.push({
           id,
-          name: file ? basename(file) : (data.gallery.find((a) => a.id === id)?.name ?? id),
+          name:
+            file && !file.startsWith("cloud:")
+              ? basename(file)
+              : (data.gallery.find((a) => a.id === id)?.name ?? id),
         });
         urls[id] = "data:application/octet-stream;base64," + bytes.toString("base64");
       }
@@ -206,6 +246,24 @@ try {
     );
     await writeFile(filename, Buffer.from(result, "base64"), { flag: "wx" });
     await writeFile(recipe, JSON.stringify({ doc, assets }, null, 2), { flag: "wx" });
+    if (remote && (args.save || args.update)) {
+      const preview = await page.evaluate(
+        async ({ doc, urls }) => {
+          const [, , w, h] = Maker.dimensions(doc);
+          const blob = await Maker.render(doc, urls, {
+            format: "webp",
+            width: Math.max(1, Math.min(400, Math.round((400 * w) / h))),
+          });
+          return new Promise((r) => {
+            const f = new FileReader();
+            f.onload = () => r(f.result.split(",")[1]);
+            f.readAsDataURL(blob);
+          });
+        },
+        { doc, urls },
+      );
+      await remote.save(doc, Buffer.from(preview, "base64"));
+    }
     console.log("已生成", filename, recipe);
   }
 } finally {

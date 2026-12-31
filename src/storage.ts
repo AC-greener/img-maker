@@ -1,5 +1,5 @@
 import { openDB, type DBSchema } from "idb";
-import { workspace, type Workspace, assetId } from "./model";
+import { workspace, type Workspace, assetId, type cloudState } from "./model";
 import { image } from "./render";
 
 interface Cached {
@@ -8,13 +8,20 @@ interface Cached {
 }
 interface EditorDB extends DBSchema {
   data: { key: "workspace"; value: Workspace };
+  sync: { key: "base"; value: typeof cloudState._output };
   originals: { key: string; value: Cached };
   settings: { key: "directory"; value: FileSystemDirectoryHandle };
 }
-let database: ReturnType<typeof openDB<EditorDB>>;
+let database: ReturnType<typeof openDB<EditorDB>> | undefined;
+let cloud = false;
+export function useCloudCache() {
+  if (database) throw new Error("切换工作区请刷新页面");
+  cloud = true;
+}
 function db() {
-  return (database ??= openDB<EditorDB>("img-maker", 1, {
+  return (database ??= openDB<EditorDB>(cloud ? "img-maker-cloud" : "img-maker", 1, {
     upgrade(db) {
+      if (cloud) db.createObjectStore("sync");
       db.createObjectStore("data");
       db.createObjectStore("originals");
       db.createObjectStore("settings");
@@ -41,6 +48,31 @@ export async function cacheAsset(file: Blob) {
     URL.revokeObjectURL(url);
   }
 }
+export async function cloudPhoto(file: Blob) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await image(url);
+    const scale = Math.min(1, 4096 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", 0.92));
+    if (!blob || blob.type !== "image/webp") throw new Error("无法压缩照片");
+    return blob;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+export async function getBase() {
+  return (await db()).get("sync", "base");
+}
+export async function clearCloud() {
+  if (!cloud) throw new Error("不可清除本地工作区");
+  const tx = (await db()).transaction(["data", "originals", "sync"], "readwrite");
+  for (const key of tx.objectStoreNames) await tx.objectStore(key).clear();
+  await tx.done;
+}
 export async function getCached(id: string) {
   return (await db()).get("originals", id);
 }
@@ -54,13 +86,18 @@ export async function commit(
   added: Map<string, Cached>,
   removed: string[],
   expected?: string,
+  base?: typeof cloudState._output,
 ) {
   const next = workspace.parse(snapshot);
-  const tx = (await db()).transaction(["data", "originals"], "readwrite");
+  const tx = (await db()).transaction(
+    base ? ["data", "originals", "sync"] : ["data", "originals"],
+    "readwrite",
+  );
   if ((await tx.objectStore("data").get("workspace"))?.revision !== expected)
     throw new Error("另一标签页已修改，请先刷新");
   for (const [id, asset] of added) await tx.objectStore("originals").put(asset, id);
   for (const id of removed) await tx.objectStore("originals").delete(id);
+  if (base) await tx.objectStore("sync").put(base, "base");
   await tx.objectStore("data").put(next, "workspace");
   await tx.done;
 }
